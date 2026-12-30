@@ -1,0 +1,237 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.7"
+      - name: Create project
+        run: |
+          cat > settings.gradle <<'END_OF_FILE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          END_OF_FILE
+          mkdir -p app
+          cat > app/build.gradle <<'END_OF_FILE'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'my.client'
+            compileSdk 34
+            defaultConfig { applicationId 'my.client'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          END_OF_FILE
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'END_OF_FILE'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Мой клиент" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden"
+                  android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          END_OF_FILE
+          mkdir -p app/src/main/java/my/client
+          cat > app/src/main/java/my/client/MainActivity.java <<'END_OF_FILE'
+          package my.client;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import java.io.InputStream;
+          import java.util.Scanner;
+
+          public class MainActivity extends Activity {
+            private WebView web;
+
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              web = new WebView(this);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView view, String url) {
+                  if (!url.startsWith("https://web.max.ru")) return;
+                  try (InputStream in = getAssets().open("newyear.js")) {
+                    String code = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+                    view.evaluateJavascript(code, null);
+                  } catch (Exception ignored) {}
+                }
+              });
+              setContentView(web);
+              web.loadUrl("https://web.max.ru");
+            }
+
+            @Override public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+          }
+          END_OF_FILE
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/newyear.js <<'END_OF_FILE'
+          (() => {
+            if (document.getElementById('newyear')) return;
+            const make = (parent, css) => {
+              const el = document.createElement('div');
+              el.style.cssText = css;
+              parent.append(el);
+              return el;
+            };
+            // Высота верхней полосы, куда падает снег
+            const HEIGHT = 60;
+            const box = make(document.body,
+              `position:fixed;top:0;left:0;right:0;height:${HEIGHT}px;overflow:hidden;pointer-events:none;z-index:2147483647`);
+            box.id = 'newyear';
+
+            make(box, 'position:absolute;top:2px;left:0;right:0;height:2px;background:#2e7d32');
+            const colors = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff'];
+            for (let x = 0; x < 100; x += 3) {
+              const color = colors[(x / 3) % 4];
+              const lamp = make(box,
+                `position:absolute;top:4px;left:${x}%;width:8px;height:12px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color}`);
+              lamp.animate([{ opacity: 1 }, { opacity: 0.3 }],
+                { duration: 800, delay: x * 40, iterations: Infinity, direction: 'alternate' });
+            }
+
+            for (let n = 0; n < 40; n++) {
+              const size = 3 + Math.random() * 4;
+              const flake = make(box,
+                `position:absolute;top:-8px;left:${Math.random() * 100}%;width:${size}px;height:${size}px;border-radius:50%;background:#fff;box-shadow:0 0 3px #7ab8ff`);
+              flake.animate([{ transform: 'translate(0,0)' }, { transform: `translate(20px,${HEIGHT + 10}px)` }],
+                { duration: 2500 + Math.random() * 3000, delay: -Math.random() * 5000, iterations: Infinity });
+            }
+
+            // Тумблер строкой в настройках, под пунктом «Оформление»
+            const KEY = 'newyear-off';
+            let on = localStorage.getItem(KEY) !== '1';
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:16px 24px;font-size:16px;color:inherit;cursor:pointer;flex-shrink:0';
+            const label = make(row, '');
+            label.textContent = '🎄 Снег и гирлянда';
+            const track = make(row, 'width:44px;height:24px;border-radius:12px;position:relative;flex-shrink:0');
+            const knob = make(track, 'width:20px;height:20px;border-radius:50%;background:#fff;position:absolute;top:2px');
+            const show = () => {
+              box.style.display = on ? '' : 'none';
+              track.style.background = on ? '#a43cf0' : '#555';
+              knob.style.left = on ? '22px' : '2px';
+            };
+            row.onclick = () => {
+              on = !on;
+              localStorage.setItem(KEY, on ? '0' : '1');
+              show();
+            };
+            show();
+            // Второй тумблер: нижняя панель в стиле Liquid Glass
+            let glassOn = localStorage.getItem('glass-off') !== '1';
+            const row2 = row.cloneNode(true);
+            row2.firstChild.textContent = '💧 Стеклянная панель';
+            const track2 = row2.lastChild;
+            const saved = new Map();
+            // Меняет стиль и запоминает прежний, чтобы всё можно было вернуть
+            const paint = (el, css) => {
+              if (!saved.has(el)) saved.set(el, el.getAttribute('style'));
+              el.style.cssText += ';' + css;
+            };
+            const restore = () => {
+              saved.forEach((old, el) => old === null ? el.removeAttribute('style') : el.setAttribute('style', old));
+              saved.clear();
+            };
+            const findBar = () => {
+              const tab = (name) => [...document.querySelectorAll('span,div,p')].find((el) =>
+                !el.childElementCount && el.textContent.trim() === name &&
+                el.getBoundingClientRect().top > innerHeight - 120);
+              const first = tab('Контакты');
+              const last = tab('Настройки');
+              if (!first || !last) return null;
+              let bar = first.parentElement;
+              while (bar && !bar.contains(last)) bar = bar.parentElement;
+              return bar && bar.getBoundingClientRect().height < 140 ? bar : null;
+            };
+            // Подвижная «капля» под активной вкладкой, как на iPhone
+            const pill = document.createElement('div');
+            pill.style.cssText = 'position:absolute;top:4px;bottom:4px;width:calc(25% - 8px);border-radius:28px;pointer-events:none;'
+              + 'background:rgba(255,255,255,.13);box-shadow:inset 0 1px 1px rgba(255,255,255,.4),inset 0 -1px 2px rgba(255,255,255,.12);'
+              + 'transition:left .45s cubic-bezier(.34,1.4,.5,1),transform .2s';
+            const movePill = (bar) => {
+              const labels = ['Контакты', 'Звонки', 'Чаты', 'Настройки'].map((name) =>
+                [...bar.querySelectorAll('span,div,p')].find((el) => !el.childElementCount && el.textContent.trim() === name));
+              if (labels.some((el) => !el)) return;
+              // Активная вкладка отличается цветом от остальных
+              const colors = labels.map((el) => getComputedStyle(el).color);
+              const active = colors.findIndex((c) => colors.filter((x) => x === c).length === 1);
+              if (pill.parentElement !== bar) bar.append(pill);
+              if (active >= 0) pill.style.left = `calc(${active * 25}% + 4px)`;
+            };
+            document.addEventListener('pointerdown', (e) => {
+              if (pill.parentElement && pill.parentElement.contains(e.target)) pill.style.transform = 'scale(1.08)';
+            });
+            ['pointerup', 'pointercancel'].forEach((type) =>
+              document.addEventListener(type, () => { pill.style.transform = ''; }));
+            const glass = () => {
+              track2.style.background = glassOn ? '#a43cf0' : '#555';
+              track2.firstChild.style.left = glassOn ? '22px' : '2px';
+              const bar = findBar();
+              if (!glassOn || !bar) { restore(); pill.remove(); return; }
+              if (saved.has(bar)) { movePill(bar); return; }
+              restore();
+              const height = bar.getBoundingClientRect().height;
+              paint(bar, `position:relative;z-index:1000;box-sizing:border-box;height:${height}px;flex-shrink:0;`
+                + `margin:${-height - 8}px 12px 8px;width:calc(100% - 24px);border-radius:32px;overflow:hidden;`
+                + 'background:linear-gradient(135deg,rgba(255,255,255,.12),rgba(255,255,255,.02) 45%,rgba(255,255,255,.08));'
+                + 'backdrop-filter:blur(8px) saturate(220%) brightness(1.15);-webkit-backdrop-filter:blur(8px) saturate(220%) brightness(1.15);'
+                + 'border:1px solid rgba(255,255,255,.22);'
+                + 'box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -1px 1px rgba(255,255,255,.15),0 8px 24px rgba(0,0,0,.35)');
+              bar.querySelectorAll('div,ul,li,a,button').forEach((el) => {
+                const r = el.getBoundingClientRect();
+                if (r.width > 60 && r.height > 36) paint(el, 'background-color:transparent');
+              });
+              movePill(bar);
+              // Отступ снизу в списках, чтобы последние пункты не прятались под стеклом
+              document.querySelectorAll('div,ul,main,section').forEach((el) => {
+                if (!bar.contains(el) && el.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+                  paint(el, `padding-bottom:${height + 16}px`);
+              });
+            };
+            row2.onclick = () => {
+              glassOn = !glassOn;
+              localStorage.setItem('glass-off', glassOn ? '0' : '1');
+              glass();
+            };
+            const place = () => {
+              glass();
+              const text = [...document.querySelectorAll('span,div,p,h3')].find((el) =>
+                !el.childElementCount && el.textContent.trim() === 'Оформление' && el.getBoundingClientRect().height > 0);
+              if (!text) { row.remove(); row2.remove(); return; }
+              // Поднимаемся от надписи до всей строки пункта
+              let item = text;
+              while (item.parentElement && item.parentElement !== document.body &&
+                     item.parentElement.getBoundingClientRect().height < 90) item = item.parentElement;
+              // Заголовок экрана «Оформление» вверху не считается
+              if (item.getBoundingClientRect().top < 140 && !row.isConnected) return;
+              row.style.color = getComputedStyle(text).color;
+              if (item.nextElementSibling !== row) item.after(row);
+              row2.style.color = row.style.color;
+              if (row.nextElementSibling !== row2) row.after(row2);
+            };
+            place();
+            setInterval(place, 500);
+          })();
+          END_OF_FILE
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v6
+        with:
+          name: my-client-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
