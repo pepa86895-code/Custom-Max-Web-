@@ -24,7 +24,7 @@ jobs:
           android {
             namespace 'my.client'
             compileSdk 34
-            defaultConfig { applicationId 'my.client'; minSdk 26; targetSdk 34; versionCode 8; versionName '1.2' }
+            defaultConfig { applicationId 'my.client'; minSdk 26; targetSdk 34; versionCode 11; versionName '1.3' }
           }
           END_OF_FILE
           mkdir -p app/src/main
@@ -72,14 +72,150 @@ jobs:
                 }
               });
               setContentView(web);
+              final Bunnies bunnies = new Bunnies(this);
+              addContentView(bunnies, new android.view.ViewGroup.LayoutParams(-1, -1));
+              web.addJavascriptInterface(new Object() {
+                @android.webkit.JavascriptInterface
+                public void zone(final float l, final float t, final float r, final float b, final float pageWidth) {
+                  runOnUiThread(() -> {
+                    float k = pageWidth > 0 ? web.getWidth() / pageWidth : 0;
+                    bunnies.zone.set(l * k, t * k, r * k, b * k);
+                    bunnies.invalidate();
+                  });
+                }
+              }, "Bunnies");
+              web.setWebChromeClient(new android.webkit.WebChromeClient() {
+                @Override public boolean onShowFileChooser(WebView view,
+                    android.webkit.ValueCallback<android.net.Uri[]> callback, FileChooserParams params) {
+                  if (files != null) files.onReceiveValue(null);
+                  files = callback;
+                  android.content.Intent intent = params.createIntent();
+                  if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE)
+                    intent.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true);
+                  try { startActivityForResult(intent, 1); }
+                  catch (Exception e) { files = null; return false; }
+                  return true;
+                }
+              });
               web.loadUrl("https://web.max.ru");
               android.content.SharedPreferences p = getPreferences(0);
-              if (!p.getBoolean("seen13", false)) new android.app.AlertDialog.Builder(this)
-                  .setTitle("Обновление 1.2")
-                  .setMessage("1.0\nГирлянда и снег сверху\nСтеклянная нижняя панель\n\n1.1\nСугробы на строке сообщения\nСнег внутри строки\nСкорость и размер снежинок\n\n1.2\nLiquid glass везде\nМягкое и замороженное стекло\nПрыгающие кролики")
-                  .setCancelable(false)
-                  .setPositiveButton("Продолжить", (d, w) -> p.edit().putBoolean("seen13", true).apply())
-                  .show();
+              if (!p.getBoolean("seen15", false)) showUpdate(p);
+            }
+
+            // Мультяшные кролики. View не кликабельный: нажатия проходят в WebView
+            static class Bunnies extends android.view.View {
+              final android.graphics.RectF zone = new android.graphics.RectF();
+              private final android.graphics.Paint paint = new android.graphics.Paint(1);
+              private final float dp = getResources().getDisplayMetrics().density;
+
+              Bunnies(android.content.Context c) { super(c); }
+
+              private void oval(android.graphics.Canvas c, int color, float x, float y, float rx, float ry) {
+                paint.setColor(color);
+                c.drawOval(x - rx, y - ry, x + rx, y + ry, paint);
+              }
+
+              @Override protected void onDraw(android.graphics.Canvas c) {
+                if (zone.width() < 60 * dp) return;
+                long now = android.os.SystemClock.uptimeMillis();
+                c.save();
+                c.clipRect(zone);
+                for (int n = 0; n < 2; n++) {
+                  float way = zone.width() - 24 * dp;
+                  float pos = (now / (n == 0 ? 28f : 37f) * dp + n * way) % (2 * way);
+                  boolean back = pos > way;
+                  float x = zone.left + 12 * dp + (back ? 2 * way - pos : pos);
+                  float jump = (float) Math.abs(Math.sin(now / (n == 0 ? 190.0 : 230.0)));
+                  c.save();
+                  c.translate(x, zone.bottom - (1 + 4 * jump) * dp);
+                  c.scale(back ? -dp : dp, dp);
+                  int fur = n == 0 ? 0xFFFFFFFF : 0xFFD9C2A7;
+                  oval(c, fur, -7, -5, 2.5f, 2.5f);      // хвост
+                  oval(c, fur, -1, -4.5f, 6, 4.5f);      // тело
+                  oval(c, fur, 2, -11, 1.3f, 4);         // ухо
+                  oval(c, fur, 5, -11, 1.3f, 4);         // ухо
+                  oval(c, 0xFFFF9DB0, 5, -11, .6f, 2.8f);
+                  oval(c, fur, 4.5f, -6.5f, 4, 3.8f);    // голова
+                  oval(c, 0xFF222222, 6, -7.3f, .8f, .9f);
+                  oval(c, 0xFFFF7F99, 8.3f, -5.8f, .8f, .7f);
+                  oval(c, fur, -3, -.8f, 3, 1.2f);       // лапы
+                  oval(c, fur, 4, -.8f, 2, 1.1f);
+                  c.restore();
+                }
+                c.restore();
+                postInvalidateOnAnimation();
+              }
+            }
+            private android.webkit.ValueCallback<android.net.Uri[]> files;
+
+            // Возвращает выбранные фото на страницу
+            @Override protected void onActivityResult(int request, int result, android.content.Intent data) {
+              super.onActivityResult(request, result, data);
+              if (request != 1 || files == null) return;
+              android.net.Uri[] uris = null;
+              if (result == RESULT_OK && data != null) {
+                android.content.ClipData clip = data.getClipData();
+                if (clip != null) {
+                  uris = new android.net.Uri[clip.getItemCount()];
+                  for (int i = 0; i < uris.length; i++) uris[i] = clip.getItemAt(i).getUri();
+                } else if (data.getData() != null) uris = new android.net.Uri[] { data.getData() };
+              }
+              files.onReceiveValue(uris);
+              files = null;
+            }
+            // Окно обновления
+            private void showUpdate(final android.content.SharedPreferences p) {
+              final android.app.Dialog d = new android.app.Dialog(this);
+              d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+              d.setCancelable(false);
+              android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+              box.setOrientation(android.widget.LinearLayout.VERTICAL);
+              box.setPadding(dp(22), dp(24), dp(22), dp(22));
+              box.setBackground(shape(28, 0xFF17213F, 0xFF3B1D63));
+              line(box, "🎄", 48, 0);
+              line(box, "Обновление 1.3", 24, 4).setTypeface(null, android.graphics.Typeface.BOLD);
+              line(box, "Что нового", 14, 2).setAlpha(.6f);
+              for (String item : new String[] { "🐰  Кролики в шапке чата", "📷  Отправка фото" }) {
+                android.widget.TextView t = line(box, item, 16, 12);
+                t.setGravity(android.view.Gravity.START);
+                t.setPadding(dp(16), dp(14), dp(16), dp(14));
+                t.setBackground(shape(16, 0x1FFFFFFF, 0x1FFFFFFF));
+              }
+              android.widget.TextView ok = line(box, "Продолжить", 17, 20);
+              ok.setTypeface(null, android.graphics.Typeface.BOLD);
+              ok.setPadding(0, dp(14), 0, dp(14));
+              ok.setBackground(shape(26, 0xFFA43CF0, 0xFF5B7CFA));
+              ok.setOnClickListener(v -> { p.edit().putBoolean("seen15", true).apply(); d.dismiss(); });
+              android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+              scroll.addView(box);
+              d.setContentView(scroll);
+              d.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+              d.show();
+              d.getWindow().setLayout((int) (getResources().getDisplayMetrics().widthPixels * .88f), -2);
+              box.setAlpha(0);
+              box.setTranslationY(dp(32));
+              box.animate().alpha(1).translationY(0).setDuration(350);
+            }
+
+            private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+
+            private android.graphics.drawable.GradientDrawable shape(int radius, int from, int to) {
+              android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(
+                  android.graphics.drawable.GradientDrawable.Orientation.TL_BR, new int[] { from, to });
+              g.setCornerRadius(dp(radius));
+              return g;
+            }
+
+            private android.widget.TextView line(android.widget.LinearLayout box, String text, int size, int top) {
+              android.widget.TextView t = new android.widget.TextView(this);
+              t.setText(text);
+              t.setTextSize(size);
+              t.setTextColor(0xFFFFFFFF);
+              t.setGravity(android.view.Gravity.CENTER);
+              android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(-1, -2);
+              lp.topMargin = dp(top);
+              box.addView(t, lp);
+              return t;
             }
 
             @Override public void onBackPressed() {
@@ -328,29 +464,7 @@ jobs:
           
             // Настройки
             const panel = document.createElement('div');
-            panel.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 24px;font-size:16px;flex-shrink:0';
-            // Прыгающие кролики вверху экрана
-            const zoo = el(document.body, 'position:fixed;top:0;left:0;right:0;height:64px;pointer-events:none;z-index:2147483646;display:none');
-            ['data:image/webp;base64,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',
-             'data:image/webp;base64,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'].forEach((src, n) => {
-              const run = el(zoo, 'position:absolute;bottom:2px;left:0');
-              const img = document.createElement('img');
-              img.src = src;
-              img.style.cssText = 'display:block;height:46px';
-              run.append(img);
-              run.animate([{ left: '0%' }, { left: 'calc(100% - 48px)' }],
-                { duration: 9000 + n * 2500, delay: -n * 6000, iterations: Infinity, direction: 'alternate' });
-              img.animate([{ transform: 'translateY(0) scale(1.08,.92)' }, { transform: 'translateY(-16px)' }, { transform: 'translateY(0) scale(1.08,.92)' }],
-                { duration: 650 + n * 90, iterations: Infinity, easing: 'ease-in-out' });
-            });
-            const bunny = el(panel, 'padding:10px 0;cursor:pointer');
-            const showZoo = () => {
-              const on = get('ny-bunny', '0') === '1';
-              zoo.style.display = on ? '' : 'none';
-              bunny.textContent = '🐰 Прыгающие кролики: ' + (on ? 'вкл' : 'выкл');
-            };
-            bunny.onclick = () => { localStorage.setItem('ny-bunny', get('ny-bunny', '0') === '1' ? '0' : '1'); showZoo(); };
-            showZoo();
+            panel.style.cssText = 'width:calc(100% - 24px);margin:8px 12px;box-sizing:border-box;padding:6px 16px 16px;border-radius:20px;background:rgba(127,127,127,.12);font-size:16px;flex-shrink:0';
             const toggle = el(panel, 'padding:10px 0;cursor:pointer');
             const slider = (title, key, def, min, max) => {
               el(panel, 'padding-top:8px', title);
@@ -392,8 +506,36 @@ jobs:
               s.card.onclick = () => { localStorage.setItem('ny-style', key); labels(); tick(); };
               cards[key] = s.pic;
             });
+            // Строка с переключателем
+            const sw = (row, title, on) => {
+              row.textContent = '';
+              row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:12px 0;cursor:pointer';
+              el(row, '', title);
+              const track = el(row, 'width:44px;height:24px;border-radius:12px;position:relative;flex-shrink:0;background:' + (on ? '#a43cf0' : '#555'));
+              el(track, 'width:20px;height:20px;border-radius:50%;background:#fff;position:absolute;top:2px;left:' + (on ? '22px' : '2px'));
+            };
+            // Отдельный тумблер кроликов в шапке чата
+            const hare = el(panel, 'padding:10px 0;cursor:pointer');
+            const hareText = () => { sw(hare, '🐰 Кролики в шапке чата', get('ny-hare', '0') === '1'); };
+            hare.onclick = () => { localStorage.setItem('ny-hare', get('ny-hare', '0') === '1' ? '0' : '1'); hareText(); tick(); };
+            hareText();
+            const hares = (line) => {
+              if (!window.Bunnies) return;
+              let head = line && get('ny-hare', '0') === '1' ? document.elementFromPoint(innerWidth / 2, 30) : null;
+              while (head && head !== document.body) {
+                const r = head.getBoundingClientRect();
+                if (r.width > innerWidth * 0.9 && r.height >= 40 && r.height <= 120) {
+                  const avatar = [...head.querySelectorAll('img,canvas')].map((e) => e.getBoundingClientRect())
+                    .find((a) => a.width >= 28 && a.left < innerWidth * 0.35);
+                  window.Bunnies.zone(avatar ? avatar.right + 4 : innerWidth * 0.27, r.top, r.right - 6, r.bottom, innerWidth);
+                  return;
+                }
+                head = head.parentElement;
+              }
+              window.Bunnies.zone(0, 0, 0, 0, innerWidth);
+            };
             const labels = () => {
-              toggle.textContent = '❄️ Снег в строке: ' + (get('ny-line', '0') === '1' ? 'вкл' : 'выкл');
+              sw(toggle, '❄️ Снег в строке', get('ny-line', '0') === '1');
               Object.entries(cards).forEach(([k, pic]) => pic.style.outline = k === get('ny-style', 'soft') ? '3px solid #a43cf0' : 'none'), cards.soft.style.outlineOffset = cards.frost.style.outlineOffset = '-3px';
             };
             toggle.onclick = () => { localStorage.setItem('ny-line', get('ny-line', '0') === '1' ? '0' : '1'); labels(); tick(); };
@@ -407,6 +549,7 @@ jobs:
                 if (Math.abs(r.height - height) > 2) { height = r.height; snow(); }
               } else layer.style.display = 'none';
           
+              hares(line);
               const name = 'ny-' + get('ny-style', 'soft');
               const list = get('glass-off') !== '0' ? [] : targets(line);
               document.querySelectorAll('.ny-soft,.ny-frost').forEach((e) => {
