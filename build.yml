@@ -1,0 +1,432 @@
+name: APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "8.7"
+      - name: Create project
+        run: |
+          cat > settings.gradle <<'END_OF_FILE'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          END_OF_FILE
+          mkdir -p app
+          cat > app/build.gradle <<'END_OF_FILE'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'my.client'
+            compileSdk 34
+            defaultConfig { applicationId 'my.client'; minSdk 26; targetSdk 34; versionCode 8; versionName '1.2' }
+          }
+          END_OF_FILE
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'END_OF_FILE'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.INTERNET"/>
+            <application android:label="Мой клиент" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true"
+                  android:configChanges="orientation|screenSize|keyboardHidden"
+                  android:windowSoftInputMode="adjustResize">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          END_OF_FILE
+          mkdir -p app/src/main/java/my/client
+          cat > app/src/main/java/my/client/MainActivity.java <<'END_OF_FILE'
+          package my.client;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import java.io.InputStream;
+          import java.util.Scanner;
+
+          public class MainActivity extends Activity {
+            private WebView web;
+
+            @Override protected void onCreate(Bundle state) {
+              super.onCreate(state);
+              web = new WebView(this);
+              web.getSettings().setJavaScriptEnabled(true);
+              web.getSettings().setDomStorageEnabled(true);
+              web.setWebViewClient(new WebViewClient() {
+                @Override public void onPageFinished(WebView view, String url) {
+                  if (!url.startsWith("https://web.max.ru")) return;
+                  try (InputStream in = getAssets().open("newyear.js")) {
+                    String code = new Scanner(in, "UTF-8").useDelimiter("\\A").next();
+                    view.evaluateJavascript(code, null);
+                  } catch (Exception ignored) {}
+                }
+              });
+              setContentView(web);
+              web.loadUrl("https://web.max.ru");
+              android.content.SharedPreferences p = getPreferences(0);
+              if (!p.getBoolean("seen13", false)) new android.app.AlertDialog.Builder(this)
+                  .setTitle("Обновление 1.2")
+                  .setMessage("1.0\nГирлянда и снег сверху\nСтеклянная нижняя панель\n\n1.1\nСугробы на строке сообщения\nСнег внутри строки\nСкорость и размер снежинок\n\n1.2\nLiquid glass везде\nМягкое и замороженное стекло\nПрыгающие кролики")
+                  .setCancelable(false)
+                  .setPositiveButton("Продолжить", (d, w) -> p.edit().putBoolean("seen13", true).apply())
+                  .show();
+            }
+
+            @Override public void onBackPressed() {
+              if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+          }
+          END_OF_FILE
+          mkdir -p app/src/main/assets
+          cat > app/src/main/assets/newyear.js <<'END_OF_FILE'
+          window.__err=(e)=>{const d=document.createElement('div');d.style.cssText='position:fixed;left:8px;right:8px;top:80px;z-index:2147483647;background:#b00020;color:#fff;padding:12px;font-size:14px';d.textContent='Ошибка: '+e;document.body.append(d);};
+          try {
+          (() => {
+            if (document.getElementById('newyear')) return;
+            const make = (parent, css) => {
+              const el = document.createElement('div');
+              el.style.cssText = css;
+              parent.append(el);
+              return el;
+            };
+            // Высота верхней полосы, куда падает снег
+            const HEIGHT = 60;
+            const box = make(document.body,
+              `position:fixed;top:0;left:0;right:0;height:${HEIGHT}px;overflow:hidden;pointer-events:none;z-index:2147483647`);
+            box.id = 'newyear';
+
+            make(box, 'position:absolute;top:2px;left:0;right:0;height:2px;background:#2e7d32');
+            const colors = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff'];
+            for (let x = 0; x < 100; x += 3) {
+              const color = colors[(x / 3) % 4];
+              const lamp = make(box,
+                `position:absolute;top:4px;left:${x}%;width:8px;height:12px;border-radius:50%;background:${color};box-shadow:0 0 8px ${color}`);
+              lamp.animate([{ opacity: 1 }, { opacity: 0.3 }],
+                { duration: 800, delay: x * 40, iterations: Infinity, direction: 'alternate' });
+            }
+
+            for (let n = 0; n < 24; n++) {
+              const size = 3 + Math.random() * 4;
+              const flake = make(box,
+                `position:absolute;top:-8px;left:${Math.random() * 100}%;width:${size}px;height:${size}px;border-radius:50%;background:#fff;box-shadow:0 0 3px #7ab8ff`);
+              flake.animate([{ transform: 'translate(0,0)' }, { transform: `translate(20px,${HEIGHT + 10}px)` }],
+                { duration: 2500 + Math.random() * 3000, delay: -Math.random() * 5000, iterations: Infinity });
+            }
+
+            // Тумблер строкой в настройках, под пунктом «Оформление»
+            const KEY = 'newyear-off';
+            let on = localStorage.getItem(KEY) === '0';
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;width:100%;box-sizing:border-box;padding:16px 24px;font-size:16px;color:inherit;cursor:pointer;flex-shrink:0';
+            const label = make(row, '');
+            label.textContent = '🎄 Снег и гирлянда';
+            const track = make(row, 'width:44px;height:24px;border-radius:12px;position:relative;flex-shrink:0');
+            const knob = make(track, 'width:20px;height:20px;border-radius:50%;background:#fff;position:absolute;top:2px');
+            const show = () => {
+              box.style.display = on ? '' : 'none';
+              track.style.background = on ? '#a43cf0' : '#555';
+              knob.style.left = on ? '22px' : '2px';
+            };
+            row.onclick = () => {
+              on = !on;
+              localStorage.setItem(KEY, on ? '0' : '1');
+              show();
+            };
+            show();
+            // Второй тумблер: нижняя панель в стиле Liquid Glass
+            let glassOn = localStorage.getItem('glass-off') === '0';
+            const row2 = row.cloneNode(true);
+            row2.firstChild.textContent = '💧 Стеклянная панель';
+            const track2 = row2.lastChild;
+            const saved = new Map();
+            // Меняет стиль и запоминает прежний, чтобы всё можно было вернуть
+            const paint = (el, css) => {
+              if (!saved.has(el)) saved.set(el, el.getAttribute('style'));
+              el.style.cssText += ';' + css;
+            };
+            const restore = () => {
+              saved.forEach((old, el) => old === null ? el.removeAttribute('style') : el.setAttribute('style', old));
+              saved.clear();
+            };
+            const findBar = () => {
+              const tab = (name) => [...document.querySelectorAll('span,div,p')].find((el) =>
+                !el.childElementCount && el.textContent.trim() === name &&
+                el.getBoundingClientRect().top > innerHeight - 120);
+              const first = tab('Контакты');
+              const last = tab('Настройки');
+              if (!first || !last) return null;
+              let bar = first.parentElement;
+              while (bar && !bar.contains(last)) bar = bar.parentElement;
+              return bar && bar.getBoundingClientRect().height < 140 ? bar : null;
+            };
+            // Подвижная «капля» под активной вкладкой, как на iPhone
+            const pill = document.createElement('div');
+            pill.style.cssText = 'position:absolute;top:4px;bottom:4px;width:calc(25% - 8px);border-radius:28px;pointer-events:none;'
+              + 'background:rgba(255,255,255,.13);box-shadow:inset 0 1px 1px rgba(255,255,255,.4),inset 0 -1px 2px rgba(255,255,255,.12);'
+              + 'transition:left .45s cubic-bezier(.34,1.4,.5,1),transform .2s';
+            const movePill = (bar) => {
+              const labels = ['Контакты', 'Звонки', 'Чаты', 'Настройки'].map((name) =>
+                [...bar.querySelectorAll('span,div,p')].find((el) => !el.childElementCount && el.textContent.trim() === name));
+              if (labels.some((el) => !el)) return;
+              // Активная вкладка отличается цветом от остальных
+              const colors = labels.map((el) => getComputedStyle(el).color);
+              const active = colors.findIndex((c) => colors.filter((x) => x === c).length === 1);
+              if (pill.parentElement !== bar) bar.append(pill);
+              if (active >= 0) pill.style.left = `calc(${active * 25}% + 4px)`;
+            };
+            document.addEventListener('pointerdown', (e) => {
+              if (pill.parentElement && pill.parentElement.contains(e.target)) pill.style.transform = 'scale(1.08)';
+            });
+            ['pointerup', 'pointercancel'].forEach((type) =>
+              document.addEventListener(type, () => { pill.style.transform = ''; }));
+            const glass = () => {
+              track2.style.background = glassOn ? '#a43cf0' : '#555';
+              track2.firstChild.style.left = glassOn ? '22px' : '2px';
+              const bar = findBar();
+              if (!glassOn || !bar) { restore(); pill.remove(); return; }
+              if (saved.has(bar)) { movePill(bar); return; }
+              restore();
+              const height = bar.getBoundingClientRect().height;
+              paint(bar, `position:relative;z-index:1000;box-sizing:border-box;height:${height}px;flex-shrink:0;`
+                + `margin:${-height - 8}px 12px 8px;width:calc(100% - 24px);border-radius:32px;overflow:hidden;`
+                + 'background:linear-gradient(135deg,rgba(255,255,255,.12),rgba(255,255,255,.02) 45%,rgba(255,255,255,.08));'
+                + 'backdrop-filter:blur(8px) saturate(220%) brightness(1.15);-webkit-backdrop-filter:blur(8px) saturate(220%) brightness(1.15);'
+                + 'border:1px solid rgba(255,255,255,.22);'
+                + 'box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -1px 1px rgba(255,255,255,.15),0 8px 24px rgba(0,0,0,.35)');
+              bar.querySelectorAll('div,ul,li,a,button').forEach((el) => {
+                const r = el.getBoundingClientRect();
+                if (r.width > 60 && r.height > 36) paint(el, 'background-color:transparent');
+              });
+              movePill(bar);
+              // Отступ снизу в списках, чтобы последние пункты не прятались под стеклом
+              document.querySelectorAll('div,ul,main,section').forEach((el) => {
+                if (!bar.contains(el) && el.clientHeight > innerHeight / 2 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+                  paint(el, `padding-bottom:${height + 16}px`);
+              });
+            };
+            row2.onclick = () => {
+              glassOn = !glassOn;
+              localStorage.setItem('glass-off', glassOn ? '0' : '1');
+              glass();
+            };
+            const place = () => {
+              glass();
+              const text = [...document.querySelectorAll('span,div,p,h3')].find((el) =>
+                !el.childElementCount && el.textContent.trim() === 'Оформление' && el.getBoundingClientRect().height > 0);
+              if (!text) { row.remove(); row2.remove(); return; }
+              // Поднимаемся от надписи до всей строки пункта
+              let item = text;
+              while (item.parentElement && item.parentElement !== document.body &&
+                     item.parentElement.getBoundingClientRect().height < 90) item = item.parentElement;
+              // Заголовок экрана «Оформление» вверху не считается
+              if (item.getBoundingClientRect().top < 140 && !row.isConnected) return;
+              row.style.color = getComputedStyle(text).color;
+              if (item.nextElementSibling !== row) item.after(row);
+              row2.style.color = row.style.color;
+              if (row.nextElementSibling !== row2) row.after(row2);
+            };
+            place();
+            setInterval(() => { if (!document.hidden) place(); }, 1000);
+          })();
+          } catch (e) { window.__err(e.message); }
+          END_OF_FILE
+      - name: Update 1.2
+        run: |
+          cat >> app/src/main/assets/newyear.js <<'END_OF_FILE'
+          try {
+          ;
+          (() => {
+            if (window.__ny12) return;
+            window.__ny12 = true;
+            const get = (k, d) => localStorage.getItem(k) ?? d;
+            const el = (parent, css, text) => {
+              const e = document.createElement('div');
+              e.style.cssText = css;
+              if (text) e.textContent = text;
+              parent.append(e);
+              return e;
+            };
+          
+            // Стили стекла: мягкое и замороженное
+            const css = document.createElement('style');
+            css.textContent = `
+              .ny-soft,.ny-demo-soft{background:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.03) 45%,rgba(255,255,255,.09))!important;
+                backdrop-filter:blur(8px) saturate(220%) brightness(1.15)!important;-webkit-backdrop-filter:blur(8px) saturate(220%) brightness(1.15)!important;
+                box-shadow:inset 0 1px 1px rgba(255,255,255,.45),inset 0 -1px 1px rgba(255,255,255,.15)!important}
+              .ny-frost,.ny-demo-frost{background:rgba(205,228,255,.2)!important;
+                backdrop-filter:blur(26px) saturate(130%)!important;-webkit-backdrop-filter:blur(26px) saturate(130%)!important;
+                box-shadow:inset 0 0 14px rgba(230,245,255,.55),inset 0 1px 1px #fff!important}`;
+            document.head.append(css);
+          
+            // Слой поверх строки сообщения (нажатиям не мешает)
+            const layer = el(document.body, 'position:fixed;pointer-events:none;z-index:2147483646;display:none');
+            const sky = el(layer, 'position:absolute;inset:0;overflow:hidden;border-radius:18px');
+            // Неподвижные сугробы и сосульки на краях строки
+            const drift = 'position:absolute;top:-9px;width:96px;height:16px;fill:#fff;filter:drop-shadow(0 1px 2px #7ab8ff)';
+            const NS = 'http://www.w3.org/2000/svg';
+            ['left:0', 'right:0;transform:scaleX(-1)'].forEach((side) => {
+              const svg = document.createElementNS(NS, 'svg');
+              svg.setAttribute('viewBox', '0 0 96 16');
+              svg.style.cssText = drift + ';' + side;
+              const path = document.createElementNS(NS, 'path');
+              path.setAttribute('d', 'M0 14C2 4 14 0 26 5C34 0 48 2 54 8C66 6 82 9 96 13C70 11 60 14 48 12C40 14 36 11 30 12L27 16L24 12C16 13 12 11 10 12L8 16L5 13Z');
+              svg.append(path);
+              layer.append(svg);
+            });
+            let height = 0;
+            const snow = () => {
+              sky.textContent = '';
+              const speed = +get('ny-speed', 5), size = +get('ny-size', 4);
+              for (let n = 0; n < 14; n++) {
+                const s = size * (0.6 + Math.random() * 0.8);
+                const f = el(sky, `position:absolute;top:-10px;left:${Math.random() * 100}%;width:${s}px;height:${s}px;border-radius:50%;background:#fff;opacity:.7`);
+                const time = (12000 / speed) * (0.7 + Math.random() * 0.6);
+                f.animate([{ transform: 'translate(0,0)' }, { transform: `translate(10px,${height + 20}px)` }],
+                  { duration: time, delay: -Math.random() * time, iterations: Infinity });
+              }
+            };
+          
+            const findLine = () => {
+              const input = [...document.querySelectorAll('textarea,[contenteditable="true"],[role="textbox"]')]
+                .find((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top > innerHeight * 0.4; });
+              if (!input) return null;
+              let box = input;
+              while (box.parentElement && box.parentElement.getBoundingClientRect().height < 90) box = box.parentElement;
+              const r = input.getBoundingClientRect();
+              const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return box.contains(top) ? box : null; // не рисуем поверх открытых окон
+            };
+          
+            // Верхняя панель, строка сообщения, меню, окна и нижняя панель
+            const targets = (line) => {
+              const list = [...document.querySelectorAll('[role="dialog"],[role="menu"]')];
+              if (line) list.push(line);
+              let head = document.elementFromPoint(innerWidth / 2, 30);
+              while (head && head !== document.body) {
+                const r = head.getBoundingClientRect();
+                if (r.width > innerWidth * 0.9 && r.height >= 40 && r.height <= 120) { list.push(head); break; }
+                head = head.parentElement;
+              }
+              const tab = (name) => [...document.querySelectorAll('span,div,p')].find((e) =>
+                !e.childElementCount && e.textContent.trim() === name && e.getBoundingClientRect().top > innerHeight - 120);
+              let bar = tab('Контакты');
+              const last = tab('Настройки');
+              while (bar && last && !bar.contains(last)) bar = bar.parentElement;
+              if (bar && last && bar.getBoundingClientRect().height < 140) list.push(bar);
+              return list;
+            };
+          
+            // Настройки
+            const panel = document.createElement('div');
+            panel.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 24px;font-size:16px;flex-shrink:0';
+            // Прыгающие кролики вверху экрана
+            const zoo = el(document.body, 'position:fixed;top:0;left:0;right:0;height:64px;pointer-events:none;z-index:2147483646;display:none');
+            ['data:image/webp;base64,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',
+             'data:image/webp;base64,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'].forEach((src, n) => {
+              const run = el(zoo, 'position:absolute;bottom:2px;left:0');
+              const img = document.createElement('img');
+              img.src = src;
+              img.style.cssText = 'display:block;height:46px';
+              run.append(img);
+              run.animate([{ left: '0%' }, { left: 'calc(100% - 48px)' }],
+                { duration: 9000 + n * 2500, delay: -n * 6000, iterations: Infinity, direction: 'alternate' });
+              img.animate([{ transform: 'translateY(0) scale(1.08,.92)' }, { transform: 'translateY(-16px)' }, { transform: 'translateY(0) scale(1.08,.92)' }],
+                { duration: 650 + n * 90, iterations: Infinity, easing: 'ease-in-out' });
+            });
+            const bunny = el(panel, 'padding:10px 0;cursor:pointer');
+            const showZoo = () => {
+              const on = get('ny-bunny', '0') === '1';
+              zoo.style.display = on ? '' : 'none';
+              bunny.textContent = '🐰 Прыгающие кролики: ' + (on ? 'вкл' : 'выкл');
+            };
+            bunny.onclick = () => { localStorage.setItem('ny-bunny', get('ny-bunny', '0') === '1' ? '0' : '1'); showZoo(); };
+            showZoo();
+            const toggle = el(panel, 'padding:10px 0;cursor:pointer');
+            const slider = (title, key, def, min, max) => {
+              el(panel, 'padding-top:8px', title);
+              const i = document.createElement('input');
+              Object.assign(i, { type: 'range', min, max, value: get(key, def) });
+              i.style.cssText = 'width:100%;accent-color:#a43cf0';
+              i.oninput = () => { localStorage.setItem(key, i.value); snow(); };
+              panel.append(i);
+            };
+            slider('Скорость снега в строке', 'ny-speed', 5, 1, 10);
+            slider('Размер снежинок в строке', 'ny-size', 4, 2, 9);
+            el(panel, 'padding:14px 0 4px;font-weight:700', 'Как это выглядит');
+            const sample = (title, text, back) => {
+              const card = el(panel, 'margin:8px 0;cursor:pointer');
+              const pic = el(card, 'position:relative;height:72px;overflow:hidden;border-radius:16px;background:' + back);
+              el(card, 'font-weight:700;padding-top:4px', title);
+              el(card, 'font-size:13px;opacity:.7', text);
+              return { card, pic };
+            };
+            const dot = (pic, x, y, s, color) => el(pic, `position:absolute;left:${x}%;top:${y}px;width:${s}px;height:${s}px;border-radius:50%;background:${color}`);
+            const night = 'linear-gradient(#0b1e3d,#24466f)';
+            const lights = sample('Гирлянда и снег', 'Мигающие лампочки и снежинки вверху экрана.', night).pic;
+            el(lights, 'position:absolute;left:0;right:0;top:8px;height:2px;background:#2e7d32');
+            for (let n = 0; n < 9; n++) dot(lights, 5 + n * 11, 10, 10, ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff'][n % 4]);
+            for (let n = 0; n < 12; n++) dot(lights, 3 + n * 8, 30 + (n * 17) % 34, 4, '#fff');
+            const line = sample('Сугробы в строке', 'Белые шапки по краям поля, внутри падает снег.', night).pic;
+            el(line, 'position:absolute;left:12px;right:12px;top:28px;height:32px;border-radius:16px;background:#1c1c1e;color:#888;padding:7px 14px;box-sizing:border-box;font-size:13px', 'Сообщение');
+            el(line, 'position:absolute;left:18px;top:21px;width:64px;height:11px;border-radius:50%;background:#fff');
+            el(line, 'position:absolute;right:18px;top:21px;width:64px;height:11px;border-radius:50%;background:#fff');
+            for (let n = 0; n < 7; n++) dot(line, 30 + n * 8, 32 + (n * 11) % 20, 4, '#fff');
+            const cards = {};
+            [['soft', 'Мягкое стекло', 'Прозрачное и лёгкое: цвета под ним ярко просвечивают.'],
+             ['frost', 'Замороженное стекло', 'Матовое и белёсое: фон сильно размыт, текст читается лучше.']].forEach(([key, title, text]) => {
+              const s = sample(title, text, night);
+              dot(s.pic, 12, 8, 46, '#ff3b30');
+              dot(s.pic, 40, 30, 50, '#ffcc00');
+              dot(s.pic, 70, 6, 48, '#34c759');
+              el(s.pic, 'position:absolute;left:24px;right:24px;top:18px;height:36px;border-radius:18px;text-align:center;line-height:36px;color:#fff', 'Пример').className = 'ny-demo-' + key;
+              s.card.onclick = () => { localStorage.setItem('ny-style', key); labels(); tick(); };
+              cards[key] = s.pic;
+            });
+            const labels = () => {
+              toggle.textContent = '❄️ Снег в строке: ' + (get('ny-line', '0') === '1' ? 'вкл' : 'выкл');
+              Object.entries(cards).forEach(([k, pic]) => pic.style.outline = k === get('ny-style', 'soft') ? '3px solid #a43cf0' : 'none'), cards.soft.style.outlineOffset = cards.frost.style.outlineOffset = '-3px';
+            };
+            toggle.onclick = () => { localStorage.setItem('ny-line', get('ny-line', '0') === '1' ? '0' : '1'); labels(); tick(); };
+            labels();
+          
+            const tick = () => {
+              const line = findLine();
+              if (line && get('ny-line', '0') === '1') {
+                const r = line.getBoundingClientRect();
+                Object.assign(layer.style, { display: 'block', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+                if (Math.abs(r.height - height) > 2) { height = r.height; snow(); }
+              } else layer.style.display = 'none';
+          
+              const name = 'ny-' + get('ny-style', 'soft');
+              const list = get('glass-off') !== '0' ? [] : targets(line);
+              document.querySelectorAll('.ny-soft,.ny-frost').forEach((e) => {
+                if (!list.includes(e) || !e.classList.contains(name)) e.classList.remove('ny-soft', 'ny-frost');
+              });
+              list.forEach((e) => e.classList.add(name));
+          
+              // Ставим настройки под тумблером стекла
+              const mark = [...document.querySelectorAll('div')].find((e) => !e.childElementCount && e.textContent === '💧 Стеклянная панель');
+              if (!mark) { panel.remove(); return; }
+              panel.style.color = mark.parentElement.style.color;
+              if (mark.parentElement.nextElementSibling !== panel) mark.parentElement.after(panel);
+            };
+            tick();
+            setInterval(() => { if (!document.hidden) tick(); }, 800);
+          })();
+          } catch (e) { window.__err(e.message); }
+          END_OF_FILE
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v6
+        with:
+          name: my-client-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
